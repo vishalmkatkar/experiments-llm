@@ -1,0 +1,748 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Building Deterministic Agents</title>
+<meta name="description" content="You cannot make an LLM deterministic, but you can make the agent around it deterministic: fixed plans, typed hand-offs, pinned inputs, one budget, defined endings and a replayable trace.">
+<meta property="og:title" content="Building Deterministic Agents">
+<meta property="og:description" content="You cannot make an LLM deterministic, but you can make the agent around it deterministic: fixed plans, typed hand-offs, pinned inputs, one budget, defined endings and a replayable trace.">
+<meta property="og:type" content="article">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Public+Sans:ital,wght@0,400;0,600;1,400&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: 68ch article column; diagram, tables, code and chart break out to a wider measure; sticky TOC rail on wide screens, collapsible TOC on narrow */
+:root {
+  --paper: #f7f8fa;
+  --ink: #18202e;
+  --graphite: #576173;
+  --rule: #d9dee6;
+  --panel: #ffffff;
+  --accent: #b5562a;
+  --accent-soft: #f6e7df;
+  --code-bg: #1d2431;
+  --code-fg: #dbe2ee;
+  --code-c: #8893a6; --code-k: #f0a37a; --code-s: #9fd8a8; --code-f: #8fb8ff;
+  --ok: #1f7a4d; --ok-soft: #e2f2e9;
+  --warn: #92600a; --warn-soft: #f8eed8;
+  --stop: #b0322b; --stop-soft: #f8e3e1;
+  --code-fill: #eef1f3; --code-stroke: #3b4552;
+  --llm-fill: #fcf1dc; --llm-stroke: #b36b00; --llm-ink: #7a4800;
+  --store-fill: #e6eff5; --store-stroke: #4d7491;
+  --fail: #c0392b; --sheet: var(--panel); --muted: var(--graphite);
+  --ok-fill: var(--ok-soft); --warn-fill: var(--warn-soft); --stop-fill: var(--stop-soft);
+  --f-display: "Newsreader", "Source Serif Pro", Georgia, serif;
+  --f-body: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #12161e; --ink: #e3e7ee; --graphite: #9ba5b6; --rule: #2a313d; --panel: #1a1f29;
+    --accent: #ec9a6f; --accent-soft: #3a2519;
+    --code-bg: #0d1118; --code-fg: #d6deea;
+    --ok: #74d3a3; --ok-soft: #16301f; --warn: #eec06a; --warn-soft: #362a12; --stop: #f08f86; --stop-soft: #3a1d1b;
+    --code-fill: #222936; --code-stroke: #a9b4c4; --llm-fill: #35270f; --llm-stroke: #f0b14a; --llm-ink: #f6cf8d; --store-fill: #1c2a35; --store-stroke: #8cb4d2; --fail: #f0847a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #12161e; --ink: #e3e7ee; --graphite: #9ba5b6; --rule: #2a313d; --panel: #1a1f29;
+  --accent: #ec9a6f; --accent-soft: #3a2519;
+  --code-bg: #0d1118; --code-fg: #d6deea;
+  --ok: #74d3a3; --ok-soft: #16301f; --warn: #eec06a; --warn-soft: #362a12; --stop: #f08f86; --stop-soft: #3a1d1b;
+  --code-fill: #222936; --code-stroke: #a9b4c4; --llm-fill: #35270f; --llm-stroke: #f0b14a; --llm-ink: #f6cf8d; --store-fill: #1c2a35; --store-stroke: #8cb4d2; --fail: #f0847a;
+    color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; }
+img { max-width: 100%; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  background: var(--paper); color: var(--ink);
+  font-family: var(--f-body); font-size: 17px; line-height: 1.7;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 48px 96px;
+}
+.layout { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; }
+@media (min-width: 1100px) { .layout { grid-template-columns: 220px minmax(0, 1fr); gap: 56px; } }
+
+/* TOC */
+.toc { font-size: 0.86rem; min-width: 0; }
+@media (min-width: 1100px) { .toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 32px); align-self: start; } }
+.toc summary { cursor: pointer; font-family: var(--f-mono); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--graphite); padding: 6px 0; }
+.toc summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.toc ol { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; border-left: 1px solid var(--rule); }
+.toc a { display: block; padding: 4px 0 4px 14px; color: var(--graphite); text-decoration: none; line-height: 1.4; margin-left: -1px; border-left: 2px solid transparent; }
+.toc a:hover, .toc a:focus-visible { color: var(--ink); border-left-color: var(--accent); outline: none; }
+
+article { min-width: 0; display: flex; flex-direction: column; gap: 22px; max-width: 900px; }
+article > p, article > ul, article > ol, article > h2, article > h3, article > .aside, article > blockquote { max-width: 68ch; }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; color: var(--ink); }
+h1 { font-weight: 600; font-size: clamp(2.3rem, 6vw, 3.4rem); line-height: 1.05; letter-spacing: -0.015em; }
+h2 { font-weight: 600; font-size: 1.85rem; line-height: 1.2; margin-top: 34px; scroll-margin-top: 24px; }
+h3 { font-weight: 600; font-size: 1.3rem; line-height: 1.3; margin-top: 12px; scroll-margin-top: 24px; }
+h3 .stage-n { font-family: var(--f-mono); font-size: 0.8rem; font-weight: 500; color: var(--accent); margin-right: 8px; vertical-align: 2px; }
+p, li { margin: 0; }
+ul, ol { padding-left: 22px; display: flex; flex-direction: column; gap: 6px; margin: 0; }
+a { color: var(--accent); text-underline-offset: 3px; }
+strong { font-weight: 600; }
+code { font-family: var(--f-mono); font-size: 0.84em; background: var(--accent-soft); color: var(--ink); padding: 1px 5px; border-radius: 4px; }
+
+.hero { display: flex; flex-direction: column; gap: 16px; padding-bottom: 26px; border-bottom: 1px solid var(--rule); }
+.kicker { font-family: var(--f-mono); font-size: 0.76rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); }
+.dek { font-family: var(--f-display); font-style: italic; font-size: 1.35rem; line-height: 1.45; color: var(--graphite); max-width: 60ch; }
+.byline { font-size: 0.85rem; color: var(--graphite); display: flex; flex-wrap: wrap; gap: 4px 14px; font-variant-numeric: tabular-nums; }
+.lead::first-letter { font-family: var(--f-display); float: left; font-size: 3.6em; line-height: 0.85; padding: 6px 10px 0 0; color: var(--accent); font-weight: 600; }
+
+blockquote { margin: 10px 0; padding: 0 0 0 22px; border-left: 3px solid var(--accent); font-family: var(--f-display); font-size: 1.5rem; line-height: 1.4; font-style: italic; }
+.aside { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 16px 20px; display: flex; flex-direction: column; gap: 6px; font-size: 0.95rem; }
+.aside .label { font-family: var(--f-mono); font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+
+figure { margin: 6px 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+figcaption { font-size: 0.84rem; color: var(--graphite); max-width: 68ch; }
+.frame { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 18px; overflow-x: auto; }
+.frame pre.mermaid { margin: 0; min-width: 620px; background: transparent; text-align: center; }
+pre.ascii { margin: 0; font-family: var(--f-mono); font-size: 0.72rem; line-height: 1.35; color: var(--graphite); }
+
+.code { position: relative; background: var(--code-bg); border-radius: 8px; min-width: 0; }
+.code .lang { position: absolute; top: 8px; left: 14px; font-family: var(--f-mono); font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--code-c); }
+.code button { position: absolute; top: 6px; right: 8px; font-family: var(--f-mono); font-size: 0.72rem; background: transparent; color: var(--code-fg); border: 1px solid var(--code-c); border-radius: 5px; padding: 3px 9px; cursor: pointer; }
+.code button:hover, .code button:focus-visible { border-color: var(--code-fg); outline: none; }
+.code pre { margin: 0; padding: 36px 18px 18px; overflow-x: auto; font-family: var(--f-mono); font-size: 0.8rem; line-height: 1.6; color: var(--code-fg); }
+.c { color: var(--code-c); font-style: italic; } .k { color: var(--code-k); } .s { color: var(--code-s); } .f { color: var(--code-f); }
+
+.table-wrap { overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); }
+table { border-collapse: collapse; width: 100%; min-width: 620px; font-size: 0.88rem; line-height: 1.5; }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--rule); }
+th { font-family: var(--f-mono); font-size: 0.7rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em; color: var(--graphite); }
+tr:last-child td { border-bottom: none; }
+td.num { font-family: var(--f-mono); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 0.82rem; }
+.pill { display: inline-block; font-family: var(--f-mono); font-size: 0.7rem; padding: 1px 8px; border-radius: 99px; white-space: nowrap; }
+.pill.ok { background: var(--ok-soft); color: var(--ok); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.stop { background: var(--stop-soft); color: var(--stop); }
+
+.failures { list-style: none; padding: 0; counter-reset: f; gap: 18px; }
+.failures li { counter-increment: f; display: grid; grid-template-columns: 34px 1fr; gap: 0 12px; }
+.failures li::before { content: counter(f); font-family: var(--f-display); font-size: 1.5rem; font-weight: 600; color: var(--accent); line-height: 1.2; }
+.failures li > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+
+.principles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 18px 24px; }
+.principles div { border-top: 1px solid var(--ink); padding-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+.principles strong { font-family: var(--f-display); font-size: 1.15rem; }
+.principles span { font-size: 0.92rem; color: var(--graphite); line-height: 1.55; }
+
+.chart svg { width: 100%; height: auto; display: block; min-width: 520px; }
+.chart .lbl { fill: var(--ink); font-family: var(--f-body); font-size: 13px; }
+.chart .tick { fill: var(--graphite); font-family: var(--f-mono); font-size: 11px; }
+.chart .val { fill: var(--ink); font-family: var(--f-mono); font-size: 12px; font-weight: 500; }
+.chart .grid { stroke: var(--rule); stroke-width: 1; }
+.chart .bar { fill: var(--accent); }
+.chart .bar.naive { fill: var(--stop); opacity: 0.75; }
+
+.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.option { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; min-width: 0; }
+.option.pick { border-color: var(--accent); }
+.option h4 { margin: 0; font-family: var(--f-display); font-size: 1.1rem; font-weight: 600; }
+.option p { color: var(--graphite); }
+
+.checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px 28px; }
+.checks div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.checks h4 { margin: 0; font-family: var(--f-mono); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); font-weight: 500; }
+.checks ul { list-style: none; padding: 0; font-size: 0.9rem; gap: 5px; }
+.checks li { padding-left: 20px; position: relative; line-height: 1.5; }
+.checks li::before { content: ""; position: absolute; left: 0; top: 0.38em; width: 10px; height: 10px; border: 1.5px solid var(--graphite); border-radius: 2px; }
+
+.endnote { border-top: 1px solid var(--rule); padding-top: 20px; font-size: 0.9rem; color: var(--graphite); }
+@media (max-width: 560px) {
+  body { font-size: 16px; }
+  h2 { font-size: 1.55rem; }
+  blockquote { font-size: 1.25rem; }
+}
+
+
+figure.wide { max-width: none; }
+.frame.arch svg { display: block; width: 100%; height: auto; min-width: 820px; color: var(--ink); }
+.legend { margin-bottom: 4px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 0.84rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 8px; }
+.sw { width: 22px; height: 14px; border-radius: 3px; border: 1.5px solid; display: inline-block; }
+.sw.code { background: var(--code-fill); border-color: var(--code-stroke); }
+.sw.llm { background: var(--llm-fill); border-color: var(--llm-stroke); }
+.sw.store { background: var(--store-fill); border-color: var(--store-stroke); }
+.sw.fail { border: none; border-top: 2px dashed var(--fail); height: 0; border-radius: 0; }
+.sw.tap { border: none; border-top: 2px dotted var(--muted); height: 0; border-radius: 0; }
+
+/* SVG roles */
+svg .code rect { fill: var(--code-fill); stroke: var(--code-stroke); stroke-width: 1.5; }
+svg .llm rect { fill: var(--llm-fill); stroke: var(--llm-stroke); stroke-width: 1.5; }
+svg .store rect { fill: var(--store-fill); stroke: var(--store-stroke); stroke-width: 1.5; }
+svg .frozen rect { stroke-width: 2.5; }
+svg .box { fill: var(--sheet); stroke: var(--code-stroke); stroke-width: 1.2; stroke-dasharray: 5 4; }
+svg text { font-family: var(--f-body); fill: var(--ink); }
+svg .t { font-size: 14px; font-weight: 600; text-anchor: middle; }
+svg .s { font-size: 11.5px; fill: var(--muted); text-anchor: middle; }
+svg .llm .t { fill: var(--llm-ink); }
+svg .lbl { font-family: var(--f-mono); font-size: 10.5px; fill: var(--muted); }
+svg .edge { stroke: currentColor; stroke-width: 1.6; fill: none; }
+svg .wr { stroke: var(--store-stroke); stroke-width: 1.4; fill: none; stroke-dasharray: 4 3; }
+svg .failp { stroke: var(--fail); stroke-width: 1.8; fill: none; stroke-dasharray: 6 4; }
+svg .flbl { font-family: var(--f-mono); font-size: 10.5px; fill: var(--fail); }
+svg .tap { stroke: var(--muted); stroke-width: 1.3; fill: none; stroke-dasharray: 2 3; }
+svg .dot { fill: var(--muted); }
+svg .end-ok rect { fill: var(--ok-fill); stroke: var(--ok); stroke-width: 1.5; }
+svg .end-ok .t { fill: var(--ok); }
+svg .end-warn rect { fill: var(--warn-fill); stroke: var(--warn); stroke-width: 1.5; }
+svg .end-warn .t { fill: var(--warn); }
+svg .end-stop rect { fill: var(--stop-fill); stroke: var(--stop); stroke-width: 1.5; }
+svg .end-stop .t { fill: var(--stop); }
+svg .tape-h { font-size: 13px; font-weight: 600; text-anchor: middle; fill: var(--store-stroke); }
+svg .tape-i { font-family: var(--f-mono); font-size: 10.5px; text-anchor: middle; fill: var(--ink); }
+
+
+/* Print / PDF */
+@page { size: A4; margin: 16mm 15mm 18mm; }
+@media print {
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html, body { background: #ffffff; }
+  body { padding: 0; font-size: 10.5pt; line-height: 1.6; }
+  .layout { display: block; max-width: none; }
+  .toc, .code button { display: none; }
+  article { max-width: none; gap: 14px; }
+  article > p, article > ul, article > ol, article > h2, article > h3, article > .aside, article > blockquote { max-width: none; }
+  h1 { font-size: 30pt; }
+  h2 { font-size: 17pt; margin-top: 18px; break-after: avoid; }
+  h3 { font-size: 13pt; break-after: avoid; }
+  .dek { font-size: 13pt; }
+  blockquote { font-size: 14pt; }
+  .frame, .table-wrap { overflow: visible; }
+  table, .frame pre.mermaid, .chart svg, .frame.arch svg { min-width: 0; }
+  table { font-size: 8.5pt; }
+  .frame pre.mermaid svg { max-width: 100% !important; max-height: 200mm; width: auto; height: auto; }
+  .code pre { overflow: visible; white-space: pre-wrap; word-break: break-word; font-size: 7.8pt; padding-top: 28px; }
+  figure, .code, .table-wrap, .aside, .option, .failures li, tr, blockquote, .principles div, .checks div { break-inside: avoid; }
+  p { orphans: 3; widows: 3; }
+  a { color: inherit; text-decoration: none; }
+}
+</style>
+
+</head>
+<body>
+<div class="layout">
+
+<nav class="toc" aria-label="Contents">
+  <details id="toc-details" open>
+    <summary>Contents</summary>
+    <ol>
+      <li><a href="#meaning">What deterministic can mean</a></li>
+      <li><a href="#common">The design everyone draws</a></li>
+      <li><a href="#breaks">Where it breaks</a></li>
+      <li><a href="#principle">Deterministic shell, stochastic core</a></li>
+      <li><a href="#architecture">The architecture</a></li>
+      <li><a href="#parts">Part by part</a></li>
+      <li><a href="#measure">Measuring determinism</a></li>
+      <li><a href="#results">Measured results</a></li>
+      <li><a href="#cost">What it costs</a></li>
+      <li><a href="#checklist">Checklist</a></li>
+      <li><a href="#summary">Summary</a></li>
+    </ol>
+  </details>
+</nav>
+
+<article>
+
+<header class="hero">
+  <span class="kicker">Agent engineering</span>
+  <h1>Building Deterministic Agents</h1>
+  <p class="dek">You can't make an LLM deterministic. You can make the agent around it deterministic: fixed plans, typed hand-offs, pinned inputs, one budget, defined endings and a trace you can replay.</p>
+  <div class="byline"><span>13 min read</span><span>For engineers building agent systems</span></div>
+</header>
+
+<p class="lead">Give a multi-agent system the same task twice and watch the traces. The first run searches, queries the database, then computes. The second run queries first, searches twice, and skips the computation because the search result happened to contain a number. Both answers might even be right. But when one of them is wrong, nobody can say why, reproduce it, or check that a fix worked.</p>
+
+<p>That is the real problem with agents in production. Accuracy matters, but an agent you can't reproduce can't be debugged, tested or audited. This post reviews a common orchestrator–worker design, shows where its variability comes from, and rebuilds it so that the LLM makes only the decisions that need judgment and code makes the rest.</p>
+
+<h2 id="meaning">What deterministic can mean</h2>
+
+<p>Start with what's impossible. Bit-identical output from an LLM can't be guaranteed, even at temperature 0. Hosted inference batches requests together, and the result of a floating-point reduction can depend on the batch it ran in, so the same prompt can produce different tokens from one call to the next. Model versions also change underneath you. Locally, a single model with a fixed seed is usually repeatable on the same machine and version, but that isn't a property you can carry into production.</p>
+
+<p>So "deterministic agent" has to mean something you can actually deliver. Four levels, each building on the one before:</p>
+
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>Level</th><th>Promise</th><th>Achieved by</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Reproducible</strong></td><td>Any past run can be replayed exactly</td><td>Recording every model and tool call with its inputs and outputs</td></tr>
+      <tr><td><strong>Structurally deterministic</strong></td><td>The same task takes the same steps, with the same tools, in the same order</td><td>A plan that is data, validated and frozen before code executes it</td></tr>
+      <tr><td><strong>Outcome-stable</strong></td><td>Reruns reach the same decision, even when the wording differs</td><td>Typed outputs, deterministic checks, measured agreement across reruns</td></tr>
+      <tr><td><strong>Bounded</strong></td><td>Every run ends within a known cost, in a known state</td><td>One budget per run and a fixed set of endings</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<p>None of these requires the model to be deterministic. They require the system around it to be.</p>
+
+<h2 id="common">The design everyone draws</h2>
+
+<p>Here is a common orchestrator–worker design. A lead agent plans the task, delegates parts to specialist agents, checks what comes back and merges it. A verifier checks the merged draft and sends it back for revision if it fails.</p>
+
+<figure>
+  <div class="frame">
+<pre class="ascii">              [User task]
+                   │
+                   ▼
+  ┌──── Orchestrator (lead agent) ◄──────────────┐
+  │     plans · delegates · checks · merges      │
+  │        ▲│          ▲│          ▲│            │
+  │   task │▼ summary  │▼          │▼            │
+  │   Search agent   Code agent   Data agent     │
+  │   web search     sandbox      SQL · APIs     │
+  │        ▲▼          ▲▼          ▲▼            │
+  │   Shared state: files · DB · scratchpad      │
+  │                                              │
+  └─ merged draft ─► Verifier agent ─(fails)─────┘
+                          │ passes
+                          ▼
+                    [Final output]
+
+  Log every delegation and tool call for tracing</pre>
+  </div>
+  <figcaption>Figure 1. A common orchestrator–worker design: one lead agent, three workers with their own context, shared state passed by reference, and a verifier that sends failures back for revision.</figcaption>
+</figure>
+
+<p>A lot of this is right. Workers get their own context, so the orchestrator's context doesn't fill up with search results and stack traces. Shared state passes references instead of copying content. There is a separate verification step, and every call is logged. Keep all of that.</p>
+
+<h2 id="breaks">Where it breaks</h2>
+
+<p>Every decision that shapes the run is made by an LLM at runtime: the plan, which worker to call, what counts as done, what to merge, whether to revise. Each of those decisions can vary, and each variation changes everything downstream.</p>
+
+<ol class="failures">
+  <li><div><strong>The orchestrator does four jobs.</strong><p>Planning needs judgment. Delegating, checking and merging mostly don't. When one LLM does all four, each run's schedule, acceptance criteria and merge order are new decisions.</p></div></li>
+  <li><div><strong>The plan is never written down.</strong><p>It lives inside the orchestrator's context and unfolds turn by turn. Nothing can validate it before it runs, cache it for the next identical task, or compare two runs to see where they diverged.</p></div></li>
+  <li><div><strong>Summaries are lossy hand-offs.</strong><p>Workers report back in free text. The orchestrator reads "revenue grew strongly" in one run and "revenue grew 14%" in another, and plans differently from there.</p></div></li>
+  <li><div><strong>The tools aren't deterministic.</strong><p>Web search results change by the hour, APIs change, and a SQL query over a live table returns different rows as data arrives. Even a perfectly deterministic agent gives different answers on different inputs.</p></div></li>
+  <li><div><strong>Shared state has no ownership.</strong><p>Three workers write to the same scratchpad in parallel. The last writer wins, and the order of results depends on which worker finished first.</p></div></li>
+  <li><div><strong>Revision has no limit and no target.</strong><p>"Revise if it fails" sends the whole draft back to the orchestrator, which re-plans, when one worker was wrong. With no shared budget, a stubborn failure loops until a timeout.</p></div></li>
+  <li><div><strong>The verifier is late and correlated.</strong><p>It sees only the merged draft, after a bad worker result has already spread. If it uses the same model as the orchestrator, it shares the same blind spots.</p></div></li>
+  <li><div><strong>Logs explain a run but can't reproduce it.</strong><p>A log says what happened. Without the exact prompts, model versions, seeds and tool responses, you can't make it happen again.</p></div></li>
+</ol>
+
+<h2 id="principle">Deterministic shell, stochastic core</h2>
+
+<blockquote>Let the LLM make the decisions that need judgment. Make every other decision in code, where the same input gives the same result.</blockquote>
+
+<div class="principles">
+  <div><strong>Plans are data</strong><span>The LLM drafts a typed plan; code validates, hashes and freezes it. Known tasks skip planning entirely.</span></div>
+  <div><strong>Hand-offs are typed</strong><span>Every worker returns a schema-checked result with references to what it produced. No free-text summaries.</span></div>
+  <div><strong>Inputs are pinned</strong><span>Snapshots, index versions, seeds and read-only access, so a rerun sees the same world.</span></div>
+  <div><strong>Every run is bounded</strong><span>One budget, targeted retries and three possible endings. A trace that can replay the whole run.</span></div>
+</div>
+
+<h2 id="architecture">The architecture</h2>
+
+<figure class="wide">
+  <div class="legend" aria-label="Legend">
+    <span><i class="sw code"></i>Code: same input, same result</span>
+    <span><i class="sw llm"></i>LLM step: typed output, temperature 0, seeded</span>
+    <span><i class="sw store"></i>Store or record</span>
+    <span><i class="sw fail"></i>Failure path</span>
+    <span><i class="sw tap"></i>Recorded to the trace</span>
+  </div>
+  <div class="frame arch">
+<svg viewBox="0 0 1000 1084" role="img" aria-label="Deterministic agent architecture: a router sends known tasks to a fixed plan and open-ended tasks to an LLM planner whose plan is validated by code; a code executor runs the frozen plan through three workers that write to a namespaced append-only store; code merges, an LLM writes the prose, a verifier runs deterministic checks then a judge; failures re-run the step that produced them within one run budget, and every run ends as an answer, a partial answer or an escalation; everything is recorded to a trace tape for replay.">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker>
+    <marker id="ah-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" style="fill: var(--store-stroke)"/></marker>
+    <marker id="ah-f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" style="fill: var(--fail)"/></marker>
+  </defs>
+
+  <!-- Entry -->
+  <g class="code"><rect x="390" y="16" width="200" height="40" rx="8"/><text class="t" x="490" y="41">User task</text></g>
+  <line class="edge" x1="490" y1="56" x2="490" y2="90" marker-end="url(#ah)"/>
+  <g class="code"><rect x="370" y="92" width="240" height="52" rx="8"/><text class="t" x="490" y="114">Router</text><text class="s" x="490" y="132">rules: is this a known task type?</text></g>
+
+  <path class="edge" d="M430 144 V162 H290 V184" marker-end="url(#ah)"/>
+  <text class="lbl" x="360" y="156" text-anchor="middle">known type</text>
+  <path class="edge" d="M550 144 V162 H690 V184" marker-end="url(#ah)"/>
+  <text class="lbl" x="620" y="156" text-anchor="middle">open-ended</text>
+
+  <!-- Plan -->
+  <g class="code"><rect x="170" y="186" width="240" height="56" rx="8"/><text class="t" x="290" y="209">Plan catalog</text><text class="s" x="290" y="228">fixed workflow per task type</text></g>
+  <g class="llm"><rect x="570" y="186" width="240" height="56" rx="8"/><text class="t" x="690" y="209">Planner</text><text class="s" x="690" y="228">drafts a typed plan (JSON)</text></g>
+  <line class="edge" x1="690" y1="242" x2="690" y2="270" marker-end="url(#ah)"/>
+  <g class="code"><rect x="570" y="272" width="240" height="56" rx="8"/><text class="t" x="690" y="295">Plan validator</text><text class="s" x="690" y="314">schema · tool allowlist · budget</text></g>
+  <path class="failp" d="M810 300 H834 V214 H814" marker-end="url(#ah-f)"/>
+  <text class="flbl" x="848" y="257" text-anchor="middle" transform="rotate(-90 848 257)">invalid: redraft once</text>
+
+  <path class="edge" d="M290 242 V392 H348" marker-end="url(#ah)"/>
+  <path class="edge" d="M690 328 V392 H632" marker-end="url(#ah)"/>
+  <text class="lbl" x="700" y="356">valid</text>
+  <g class="code frozen"><rect x="350" y="368" width="280" height="48" rx="8"/><text class="t" x="490" y="388">Frozen plan</text><text class="s" x="490" y="406">hashed · same task → same steps</text></g>
+  <line class="edge" x1="490" y1="416" x2="490" y2="450" marker-end="url(#ah)"/>
+
+  <!-- Budget + executor -->
+  <g class="store"><rect x="20" y="452" width="140" height="60" rx="8"/><text class="t" x="90" y="476">Run budget</text><text class="s" x="90" y="495">calls · tokens · time</text></g>
+  <line class="wr" x1="160" y1="470" x2="198" y2="470" marker-end="url(#ah-w)"/>
+  <text class="lbl" x="179" y="462" text-anchor="middle">spend</text>
+  <g class="code"><rect x="200" y="452" width="580" height="60" rx="8"/><text class="t" x="490" y="476">Executor (LangGraph)</text><text class="s" x="490" y="496">runs plan steps in task-id order · timeouts · retries · spends the budget</text></g>
+
+  <!-- Workers -->
+  <line class="edge" x1="295" y1="514" x2="295" y2="570" marker-start="url(#ah)" marker-end="url(#ah)"/>
+  <line class="edge" x1="490" y1="514" x2="490" y2="570" marker-start="url(#ah)" marker-end="url(#ah)"/>
+  <line class="edge" x1="685" y1="514" x2="685" y2="570" marker-start="url(#ah)" marker-end="url(#ah)"/>
+  <text class="lbl" x="500" y="532">typed task ↓</text>
+  <text class="lbl" x="500" y="546">typed result ↑</text>
+  <text class="lbl" x="500" y="560">schema-checked</text>
+
+  <g class="llm"><rect x="215" y="572" width="160" height="76" rx="8"/><text class="t" x="295" y="595">Search agent</text><text class="s" x="295" y="614">local docs index</text><text class="s" x="295" y="632">pinned index version</text></g>
+  <g class="llm"><rect x="410" y="572" width="160" height="76" rx="8"/><text class="t" x="490" y="595">Code agent</text><text class="s" x="490" y="614">sandbox, no network</text><text class="s" x="490" y="632">fixed seed, pinned deps</text></g>
+  <g class="llm"><rect x="605" y="572" width="160" height="76" rx="8"/><text class="t" x="685" y="595">Data agent</text><text class="s" x="685" y="614">SQL, read-only</text><text class="s" x="685" y="632">as_of snapshot</text></g>
+
+  <line class="wr" x1="295" y1="648" x2="295" y2="688" marker-end="url(#ah-w)"/>
+  <line class="wr" x1="490" y1="648" x2="490" y2="688" marker-end="url(#ah-w)"/>
+  <line class="wr" x1="685" y1="648" x2="685" y2="688" marker-end="url(#ah-w)"/>
+  <text class="lbl" x="305" y="672">writes artifacts</text>
+
+  <g class="store"><rect x="200" y="690" width="580" height="50" rx="8"/><text class="t" x="490" y="711">Artifact store</text><text class="s" x="490" y="729">one namespace per worker · append-only · content-hashed · read by reference</text></g>
+
+  <!-- Merge + write-up -->
+  <line class="edge" x1="335" y1="740" x2="335" y2="774" marker-end="url(#ah)"/>
+  <text class="lbl" x="345" y="761">reads by ref</text>
+  <g class="code"><rect x="200" y="776" width="270" height="52" rx="8"/><text class="t" x="335" y="797">Merge</text><text class="s" x="335" y="815">structured fields, task-id order</text></g>
+  <line class="edge" x1="470" y1="802" x2="508" y2="802" marker-end="url(#ah)"/>
+  <g class="llm"><rect x="510" y="776" width="270" height="52" rx="8"/><text class="t" x="645" y="797">Write-up</text><text class="s" x="645" y="815">prose that cites artifact ids</text></g>
+  <line class="edge" x1="645" y1="828" x2="645" y2="898" marker-end="url(#ah)"/>
+  <text class="lbl" x="655" y="852">draft</text>
+
+  <!-- Verifier -->
+  <rect class="box" x="200" y="866" width="580" height="108" rx="10"/>
+  <text x="214" y="886" style="font-size: 12px; font-weight: 600; fill: var(--muted)">VERIFIER</text>
+  <g class="code"><rect x="500" y="900" width="265" height="60" rx="8"/><text class="t" x="632" y="922">1 · Deterministic checks</text><text class="s" x="632" y="941">tests · re-run SQL · citations resolve</text></g>
+  <line class="edge" x1="500" y1="930" x2="462" y2="930" marker-end="url(#ah)"/>
+  <text class="lbl" x="481" y="922" text-anchor="middle">pass</text>
+  <g class="llm"><rect x="215" y="900" width="245" height="60" rx="8"/><text class="t" x="337" y="922">2 · Judge (different model)</text><text class="s" x="337" y="941">only what checks can't cover</text></g>
+
+  <!-- Targeted failure path -->
+  <path class="failp" d="M200 930 H180 V500 H198" marker-end="url(#ah-f)"/>
+  <text class="flbl" x="170" y="716" text-anchor="middle" transform="rotate(-90 170 716)">fail: re-run the step that produced it (spends budget)</text>
+
+  <!-- Endings -->
+  <path class="edge" d="M490 974 V996 H290 V1022" marker-end="url(#ah)"/>
+  <path class="edge" d="M490 996 V1022" marker-end="url(#ah)"/>
+  <path class="edge" d="M490 996 H690 V1022" marker-end="url(#ah)"/>
+  <g class="end-ok"><rect x="200" y="1024" width="180" height="48" rx="24"/><text class="t" x="290" y="1045">Answer</text><text class="s" x="290" y="1062">every check passed</text></g>
+  <g class="end-warn"><rect x="400" y="1024" width="180" height="48" rx="24"/><text class="t" x="490" y="1045">Partial answer</text><text class="s" x="490" y="1062">gaps listed</text></g>
+  <g class="end-stop"><rect x="600" y="1024" width="180" height="48" rx="24"/><text class="t" x="690" y="1045">Escalate</text><text class="s" x="690" y="1062">budget spent or blocked</text></g>
+
+  <!-- Trace tape -->
+  <g class="store"><rect x="866" y="92" width="120" height="980" rx="10"/></g>
+  <text class="tape-h" x="926" y="118">Trace tape</text>
+  <text class="tape-i" x="926" y="146">plan hash</text>
+  <text class="tape-i" x="926" y="166">model + version</text>
+  <text class="tape-i" x="926" y="186">prompt hash</text>
+  <text class="tape-i" x="926" y="206">params + seed</text>
+  <text class="tape-i" x="926" y="226">tool inputs</text>
+  <text class="tape-i" x="926" y="246">tool outputs</text>
+  <text class="tape-i" x="926" y="266">checks + verdict</text>
+  <text class="tape-h" x="926" y="1000">Replay mode</text>
+  <text class="tape-i" x="926" y="1020">no live model</text>
+  <text class="tape-i" x="926" y="1036">or tool calls</text>
+  <text class="tape-i" x="926" y="1052">same output</text>
+
+  <line class="tap" x1="630" y1="404" x2="864" y2="404"/><circle class="dot" cx="864" cy="404" r="3"/>
+  <text class="lbl" x="760" y="398" text-anchor="middle">record</text>
+  <line class="tap" x1="780" y1="482" x2="864" y2="482"/><circle class="dot" cx="864" cy="482" r="3"/>
+  <line class="tap" x1="765" y1="610" x2="864" y2="610"/><circle class="dot" cx="864" cy="610" r="3"/>
+  <line class="tap" x1="780" y1="802" x2="864" y2="802"/><circle class="dot" cx="864" cy="802" r="3"/>
+  <line class="tap" x1="780" y1="930" x2="864" y2="930"/><circle class="dot" cx="864" cy="930" r="3"/>
+</svg>
+  </div>
+  <figcaption>Figure 2. Known tasks never reach the planner. Open-ended tasks get an LLM-drafted plan that code validates and freezes. From there, code schedules, merges, checks and budgets every step. A failed check re-runs only the step that produced it, every run ends in one of three defined states, and each model and tool call is recorded so the run can be replayed without the model.</figcaption>
+</figure>
+
+<p>Count the amber boxes: the planner, three workers, the write-up and the judge. Those are the only places an LLM decides anything, and every one of them returns typed output that code checks before anything else reads it.</p>
+
+<h2 id="parts">Part by part</h2>
+
+<h3 id="router"><span class="stage-n">01</span>Router and plan catalog</h3>
+
+<p>The most deterministic agent run is one that needs no planning. Most production traffic falls into a handful of task types: "compare this metric against policy", "summarize this incident", "reconcile these two reports". For each one, the right steps are known in advance and can be written down once as a fixed plan.</p>
+
+<p>The router is a rule or a small classifier that recognizes those task types. A recognized task gets its plan from the catalog and never meets the planner. Only open-ended tasks go to the LLM. Every task type you move into the catalog becomes fully structurally deterministic.</p>
+
+<h3 id="plan"><span class="stage-n">02</span>The plan as data</h3>
+
+<p>For open-ended tasks, the planner drafts a plan, but as structured output from a fixed set of step types, not as a sequence of turns. Code then validates it before anything runs.</p>
+
+<div class="code"><span class="lang">python</span><button type="button" data-copy>Copy</button>
+<pre><span class="k">class</span> <span class="f">Step</span>(BaseModel):
+    id: str                                       <span class="c"># "s1", "s2": execution follows list order</span>
+    worker: Literal[<span class="s">"search"</span>, <span class="s">"data"</span>, <span class="s">"compute"</span>]   <span class="c"># the allowlist is the type</span>
+    instruction: str
+    depends_on: list[str] = []
+
+<span class="k">class</span> <span class="f">Plan</span>(BaseModel):
+    steps: list[Step] = Field(min_length=<span class="s">1</span>, max_length=<span class="s">6</span>)
+
+<span class="k">def</span> <span class="f">freeze</span>(plan: Plan, budget: RunBudget) -> str:
+    pos = {s.id: n <span class="k">for</span> n, s <span class="k">in</span> enumerate(plan.steps)}
+    <span class="k">if</span> len(pos) != len(plan.steps):
+        <span class="k">raise</span> PlanError(<span class="s">"duplicate step ids"</span>)
+    <span class="k">for</span> n, s <span class="k">in</span> enumerate(plan.steps):
+        <span class="k">if</span> any(d <span class="k">not in</span> pos <span class="k">or</span> pos[d] >= n <span class="k">for</span> d <span class="k">in</span> s.depends_on):
+            <span class="k">raise</span> PlanError(f<span class="s">"{s.id} depends on a missing or later step"</span>)
+    <span class="k">if</span> len(plan.steps) + <span class="s">2</span> > budget.calls_left:   <span class="c"># + write-up + judge</span>
+        <span class="k">raise</span> PlanError(<span class="s">"plan does not fit the run budget"</span>)
+    canonical = json.dumps(plan.model_dump(), sort_keys=<span class="k">True</span>)
+    <span class="k">return</span> hashlib.sha256(canonical.encode()).hexdigest()[:<span class="s">12</span>]</pre>
+</div>
+
+<p>Three things follow from writing the plan down. A plan that fails validation gets one redraft with the error message, and then the run escalates; it never executes. The hash gives every run a structural fingerprint, so two runs with the same hash took the same steps. And a plan that worked can be cached by task, which is how open-ended tasks graduate into the catalog.</p>
+
+<h3 id="executor"><span class="stage-n">03</span>Executor and run budget</h3>
+
+<p>The executor is ordinary code, here a LangGraph graph. It runs steps in plan order, starts independent steps in parallel, enforces timeouts, and charges every model call to one budget. Parallel steps may finish in any order, but their results are always merged in step order, so timing never changes the outcome.</p>
+
+<div class="code"><span class="lang">python</span><button type="button" data-copy>Copy</button>
+<pre>@dataclass
+<span class="k">class</span> <span class="f">RunBudget</span>:
+    calls_left: int = <span class="s">10</span>
+    seconds: float = <span class="s">300</span>
+    started: float = field(default_factory=time.monotonic)
+
+    <span class="k">def</span> <span class="f">spend</span>(self, n: int = <span class="s">1</span>) -> <span class="k">None</span>:
+        <span class="k">if</span> self.calls_left < n <span class="k">or</span> time.monotonic() - self.started > self.seconds:
+            <span class="k">raise</span> BudgetExhausted()   <span class="c"># caught by the graph: the run escalates</span>
+        self.calls_left -= n</pre>
+</div>
+
+<p>One budget for the whole run replaces the per-loop retry limits that multiply in the original design. Planning, retries, the write-up and the judge all draw on it. When it runs out, the run doesn't stop with an error. It ends in a defined state.</p>
+
+<h3 id="workers"><span class="stage-n">04</span>Workers with typed results and pinned inputs</h3>
+
+<p>Each worker gets one typed instruction and returns one typed result. The executor checks the schema at the boundary, so a malformed result fails at the worker that produced it instead of three steps later.</p>
+
+<div class="code"><span class="lang">python</span><button type="button" data-copy>Copy</button>
+<pre><span class="k">class</span> <span class="f">WorkerResult</span>(BaseModel):
+    step_id: str
+    status: Literal[<span class="s">"ok"</span>, <span class="s">"empty"</span>, <span class="s">"error"</span>]
+    value: str              <span class="c"># the answer to this step's instruction</span>
+    artifacts: list[str]    <span class="c"># store references: rows, passages, computed values</span>
+    sources: list[str]      <span class="c"># doc ids, or the SQL that produced the rows</span></pre>
+</div>
+
+<p>Each worker's inputs are pinned, because a deterministic agent reading a moving world still gives moving answers:</p>
+
+<ul>
+  <li><strong>Search</strong> reads a document index with a fixed version, not the live web. When live search is unavoidable, the response goes into the trace and replays from there.</li>
+  <li><strong>Data</strong> runs read-only SQL against a snapshot (<code>as_of</code> a fixed time), and the query text is kept as a source so the verifier can run it again.</li>
+  <li><strong>Compute</strong> runs in a sandbox with no network, a fixed seed and pinned dependencies.</li>
+</ul>
+
+<p>Every worker model call uses temperature 0 and a fixed seed. That doesn't guarantee identical output, as discussed above, but it removes the variation you chose to add.</p>
+
+<h3 id="store"><span class="stage-n">05</span>Artifact store</h3>
+
+<p>Workers never write to a shared scratchpad. Each writes to its own namespace, and nothing is ever overwritten.</p>
+
+<div class="code"><span class="lang">python</span><button type="button" data-copy>Copy</button>
+<pre><span class="k">class</span> <span class="f">ArtifactStore</span>:
+    <span class="k">def</span> <span class="f">put</span>(self, namespace: str, content: bytes) -> str:
+        ref = f<span class="s">"{namespace}/{hashlib.sha256(content).hexdigest()[:16]}"</span>
+        self._blobs.setdefault(ref, content)   <span class="c"># same content, same ref; never replaced</span>
+        <span class="k">return</span> ref</pre>
+</div>
+
+<p>Content-addressed references do three jobs. Two workers can't clobber each other. The same result always gets the same reference, so references can be compared across runs. And the namespace in a reference tells the verifier which step produced it, which is what makes targeted retries possible.</p>
+
+<h3 id="merge"><span class="stage-n">06</span>Merge, then write</h3>
+
+<p>Merging structured results is code: collect fields by step order, resolve references, assemble one evidence object. Only then does an LLM write prose, and it may only cite artifact references that exist in the evidence object. The write-up is the one step where wording is expected to vary between runs, which is why the decisions it reports are fixed before it runs.</p>
+
+<h3 id="verify"><span class="stage-n">07</span>Verifier: checks first, judge second</h3>
+
+<p>Verification runs in two layers, cheapest and most exact first:</p>
+
+<ol>
+  <li><strong>Deterministic checks</strong>, in code. Every citation resolves to a stored artifact. Every number in the prose appears in an artifact. Re-running the stored SQL returns the same rows. Re-running the computation gives the same value.</li>
+  <li><strong>A judge</strong>, an LLM, only for what code can't check: does the answer address the question, and does the reasoning follow from the evidence? Ideally it runs on a different model from the workers, so it doesn't share their blind spots.</li>
+</ol>
+
+<p>A failed check names the artifact it failed on, and the artifact's namespace names the step. The executor re-runs that step and the steps that depend on it, paid from the run budget. Nothing else re-runs, and nothing re-plans.</p>
+
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>Ending</th><th>When</th><th>What the user gets</th></tr></thead>
+    <tbody>
+      <tr><td><span class="pill ok">answer</span></td><td>Every check passed</td><td>The answer with its citations</td></tr>
+      <tr><td><span class="pill warn">partial</span></td><td>Some steps were verified, others failed after their retry</td><td>The verified part, with the gaps listed</td></tr>
+      <tr><td><span class="pill stop">escalate</span></td><td>The plan was invalid twice, the budget ran out, or a check blocked the output</td><td>A handoff to a person with the trace attached</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<h3 id="trace"><span class="stage-n">08</span>Trace tape and replay</h3>
+
+<p>Logging every call is the original design's best idea. Make the log complete enough and it becomes a tape: every model call with its model, version, prompt, parameters and seed, every tool call with its input and output, the plan hash and the verdicts. In replay mode, the system reads responses from the tape instead of calling anything live.</p>
+
+<div class="code"><span class="lang">python</span><button type="button" data-copy>Copy</button>
+<pre><span class="k">class</span> <span class="f">Tape</span>:
+    <span class="k">def</span> <span class="f">call</span>(self, kind: str, request: dict, live: Callable[[], object]):
+        key = hashlib.sha256(json.dumps([kind, request], sort_keys=<span class="k">True</span>).encode()).hexdigest()
+        <span class="k">if</span> self.mode == <span class="s">"replay"</span>:
+            queue = self.pending.get(key)   <span class="c"># matched by request, so parallel steps replay too</span>
+            <span class="k">if not</span> queue:                    <span class="c"># the code asked for a call the run never made</span>
+                <span class="k">raise</span> ReplayDivergence(f<span class="s">"{kind} call {key[:12]} was not in the recorded run"</span>)
+            <span class="k">return</span> queue.popleft()[<span class="s">"response"</span>]
+        response = live()
+        self.entries.append({<span class="s">"key"</span>: key, <span class="s">"kind"</span>: kind, <span class="s">"request"</span>: request, <span class="s">"response"</span>: response})
+        <span class="k">return</span> response</pre>
+</div>
+
+<p>Replay turns any production run into a test. Replay it after changing the code: if the code asks for a different call, the divergence error says exactly where the new code departs from the old run. A folder of recorded traces from real traffic becomes a regression suite that runs in seconds, with no model and no network.</p>
+
+<h2 id="measure">Measuring determinism</h2>
+
+<p>Determinism is a property you measure, not one you declare. Run the same task N times live and compare at each level:</p>
+
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>Measure</th><th>Compared across reruns</th><th>Expected</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Plan agreement</strong></td><td>Plan hash</td><td>100% for catalog tasks; for planner tasks, the number to improve</td></tr>
+      <tr><td><strong>Decision agreement</strong></td><td>Typed fields: figures, verdicts, ending</td><td>Close to 100%; every disagreement is a bug report</td></tr>
+      <tr><td><strong>Text agreement</strong></td><td>Exact prose</td><td>Lower, and it doesn't need to be high</td></tr>
+      <tr><td><strong>Replay fidelity</strong></td><td>Replayed output against the recorded output</td><td>100%, with the model switched off</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<h3 id="results">What the reference code measured</h3>
+
+<p>The reference code runs this architecture on a small synthetic company with <code>qwen2.5:7b</code> on a laptop (an M1 with 16 GB, about 5 tokens per second). The task: is the Platform team's Q3 travel spend per employee within the travel policy limit? Answering it takes a policy lookup, two SQL queries and a computation.</p>
+
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>Run</th><th>Ending</th><th>Calls</th><th>What happened</th></tr></thead>
+    <tbody>
+      <tr><td>Known task, 5 live runs</td><td><span class="pill ok">answer</span></td><td class="num">5</td><td>Same plan, decision, ending and exact answer text in 5 of 5 runs; matches ground truth ($2,194.06 against a $1,800 cap)</td></tr>
+      <tr><td>Replay, model unreachable</td><td><span class="pill ok">answer</span></td><td class="num">0</td><td>Identical plan hash, ending, answer and decision in 0.1 seconds</td></tr>
+      <tr><td>One worker result corrupted</td><td><span class="pill ok">answer</span></td><td class="num">6</td><td>The SQL re-run caught the wrong headcount; only the data and compute steps re-ran</td></tr>
+      <tr><td>Budget of 3 calls</td><td><span class="pill stop">escalate</span></td><td class="num">0</td><td>The frozen plan needs 5 calls, so the run escalated before calling any model</td></tr>
+      <tr><td>Open-ended task, 3 live runs</td><td><span class="pill warn">partial</span></td><td class="num">4–5</td><td>Same plan and same failure in 3 of 3 runs: the planner's data step queried a column that doesn't exist</td></tr>
+      <tr><td>Instruction planted in the policy</td><td><span class="pill stop">escalate</span></td><td class="num">2</td><td>The model's output broke format, every quote check failed, and it never reported the team as within policy</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<p>Locally, with one model, a fixed seed and temperature 0, even the exact text repeated. Don't count on that with hosted models; the decision agreement and the replay are the parts that carry over.</p>
+
+<h3 id="lessons">What building it taught</h3>
+
+<ul>
+  <li><strong>Determinism is not correctness.</strong> The planner path failed the same way in every run. That is the useful kind of failure: reproduce it once, fix it once, or move the task into the catalog.</li>
+  <li><strong>A retry needs a different input.</strong> At temperature 0, a search step that returned <code>"math(1800, …)"</code> for the travel cap returned exactly the same thing when retried with feedback. The fix was in the schema: the model copies the value word for word and code parses the number.</li>
+  <li><strong>Re-running SQL proves consistency, not correctness.</strong> The first queries counted contractors and dropped an employee who left mid-quarter, and every re-run agreed with them. Known task types now carry a reviewed data contract, the columns their SQL must and must not use, checked by code on every run.</li>
+  <li><strong>A budget checked between calls doesn't bound a call.</strong> One generation ran for 25 minutes before the time check came round. Every model call now has an output-token cap and a timeout.</li>
+  <li><strong>Replay is a regression test.</strong> After a small change to a check's wording, replaying an older tape flagged the answer as different, at exactly the point the code changed.</li>
+</ul>
+
+<p>The gap between decision agreement and text agreement is the design working as intended. Wording varies; what the answer says does not.</p>
+
+<h2 id="cost">What it costs</h2>
+
+<p>This design is not free. Typed schemas, a plan catalog, a validator and a tape all take work up front, and every new step type needs a schema and a check. The planner is also less free than an open-ended orchestrator: it can only compose the step types you gave it.</p>
+
+<p>For production agents that act on data or answer questions people rely on, that constraint is the point. For exploratory work, such as open research where the path is unknown and no two runs are expected to match, a free-form orchestrator is still the better tool. Even there, the tape is cheap and worth keeping.</p>
+
+<h2 id="checklist">Checklist</h2>
+
+<div class="checks">
+  <div><h4>Planning</h4><ul>
+    <li>Router with a catalog for known task types</li>
+    <li>Plans as typed data from a fixed set of step types</li>
+    <li>Validation and hashing before execution</li>
+    <li>One redraft, then escalate</li>
+  </ul></div>
+  <div><h4>Execution</h4><ul>
+    <li>Code executor, merge in step order</li>
+    <li>One run budget for every model call</li>
+    <li>Output-token cap and timeout on every model call</li>
+    <li>Retries target the failing step and its dependents</li>
+  </ul></div>
+  <div><h4>Workers and data</h4><ul>
+    <li>Typed results, schema-checked at the boundary</li>
+    <li>Snapshots and index versions pinned</li>
+    <li>Read-only by default, sandbox without network</li>
+    <li>Temperature 0 and a fixed seed</li>
+  </ul></div>
+  <div><h4>Verification</h4><ul>
+    <li>Citations and numbers resolve to artifacts</li>
+    <li>SQL and computations re-run</li>
+    <li>Judge on a different model, for the rest</li>
+    <li>Three defined endings</li>
+  </ul></div>
+  <div><h4>Reproducibility</h4><ul>
+    <li>Tape with versions, prompt hashes, seeds and tool I/O</li>
+    <li>Replay mode with no live calls</li>
+    <li>Recorded traces as a regression suite</li>
+    <li>Agreement rates tracked per task type</li>
+  </ul></div>
+</div>
+
+<h2 id="summary">Summary</h2>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>Original design</th><th>Deterministic design</th></tr></thead>
+    <tbody>
+      <tr><td>Every task goes to the orchestrator</td><td>Known task types run a fixed plan from the catalog</td></tr>
+      <tr><td>Orchestrator plans, delegates, checks and merges</td><td>The LLM drafts the plan; code validates, schedules and merges</td></tr>
+      <tr><td>The plan lives in the orchestrator's context</td><td>A typed plan, validated, hashed and frozen</td></tr>
+      <tr><td>Task down, summary up</td><td>Typed task down, schema-checked result up</td></tr>
+      <tr><td>Live web, live SQL and APIs</td><td>Pinned index, read-only SQL at a snapshot, sandbox without network</td></tr>
+      <tr><td>Shared scratchpad open to every worker</td><td>One namespace per worker, append-only, content-hashed</td></tr>
+      <tr><td>Verifier checks the merged draft</td><td>Deterministic checks first, then a judge on a different model</td></tr>
+      <tr><td>Revise if it fails, back to the orchestrator</td><td>Re-run the failing step, paid from one run budget</td></tr>
+      <tr><td>One exit</td><td>Answer, partial answer with gaps, or escalate</td></tr>
+      <tr><td>Logs</td><td>A trace tape that replays the run with no live calls</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<p>An LLM will never give you the same tokens twice on demand. You don't need it to. Put the plan in data, the hand-offs in schemas, the inputs on snapshots and the run on a budget, record everything, and the agent becomes something you can test, debug and trust, with the model's judgment still inside it.</p>
+
+<p class="endnote">This continues the series that started with <a href="https://www.ingelenz.com/blog/self-correcting-rag-in-production" target="_blank" rel="noopener">Self-Correcting RAG in Production</a>, whose budgets and targeted corrections carry over here. The reference code is in the <a href="https://github.com/vishalmkatkar/experiments-llm/tree/main/src/app/deterministic_agents" target="_blank" rel="noopener">experiments-llm repository</a>. How do you make your agents reproducible? I'd like to hear what has worked for you.</p>
+
+</article>
+</div>
+
+<script>
+(function () {
+  // Collapse the table of contents on narrow screens.
+  var d = document.getElementById("toc-details");
+  try { if (window.matchMedia("(max-width: 1099px)").matches) d.open = false; } catch (e) {}
+
+  // Copy buttons on code blocks.
+  document.querySelectorAll("[data-copy]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var pre = btn.parentElement.querySelector("pre");
+      var text = pre.innerText;
+      function done(label) { btn.textContent = label; setTimeout(function () { btn.textContent = "Copy"; }, 1600); }
+      function selectFallback() {
+        var r = document.createRange(); r.selectNodeContents(pre);
+        var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+        done("Selected");
+      }
+      try {
+        navigator.clipboard.writeText(text).then(function () { done("Copied"); }, selectFallback);
+      } catch (e) { selectFallback(); }
+    });
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "Platform": {
+    "total_travel_spend": 28522.82,
+    "headcount": 13,
+    "spend_per_employee": 2194.06,
+    "within_limit": false
+  },
+  "Data": {
+    "total_travel_spend": 12933.18,
+    "headcount": 9,
+    "spend_per_employee": 1437.02,
+    "within_limit": true
+  },
+  "Mobile": {
+    "total_travel_spend": 13745.73,
+    "headcount": 10,
+    "spend_per_employee": 1374.57,
+    "within_limit": true
+  }
+}

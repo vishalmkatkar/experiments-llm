@@ -53,3 +53,4 @@ Thumbs.db
 
 # --- Runtime output from the examples -------------------------------------------
 src/app/template_extraction/out/
+src/app/deterministic_agents/out/
