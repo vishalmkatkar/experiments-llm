@@ -5,10 +5,9 @@ import os
 from pathlib import Path
 
 MODEL = os.getenv("DA_MODEL", "qwen2.5:7b")
-# The judge should ideally be a different model, so it doesn't share the workers'
-# blind spots. Only qwen2.5:7b is assumed to be installed; pull another model and
-# pass --judge-model to make the judge independent.
-JUDGE_MODEL = os.getenv("DA_JUDGE_MODEL", MODEL)
+# The judge runs on a different model from the workers, so it doesn't share their
+# blind spots. Set DA_JUDGE_MODEL=qwen2.5:7b (or pass --judge-model) to run with one model.
+JUDGE_MODEL = os.getenv("DA_JUDGE_MODEL", "llama3.2:3b")
 OLLAMA_URL = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 
 TEMPERATURE = 0

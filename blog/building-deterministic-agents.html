@@ -540,7 +540,7 @@ svg .tape-i { font-family: var(--f-mono); font-size: 10.5px; text-anchor: middle
 <ul>
   <li><strong>Search</strong> reads a document index with a fixed version, not the live web. When live search is unavoidable, the response goes into the trace and replays from there.</li>
   <li><strong>Data</strong> runs read-only SQL against a snapshot (<code>as_of</code> a fixed time), and the query text is kept as a source so the verifier can run it again.</li>
-  <li><strong>Compute</strong> runs in a sandbox with no network, a fixed seed and pinned dependencies.</li>
+  <li><strong>Compute</strong> runs in a sandbox with no network, a fixed seed and pinned dependencies. In the reference code the "sandbox" is smaller still: the model writes an expression, and code evaluates it only if it uses arithmetic, comparisons and a few allowlisted functions. A worker that runs real code needs a real process sandbox.</li>
 </ul>
 
 <p>Every worker model call uses temperature 0 and a fixed seed. That doesn't guarantee identical output, as discussed above, but it removes the variation you chose to add.</p>
@@ -623,7 +623,7 @@ svg .tape-i { font-family: var(--f-mono); font-size: 10.5px; text-anchor: middle
 
 <h3 id="results">What the reference code measured</h3>
 
-<p>The reference code runs this architecture on a small synthetic company with <code>qwen2.5:7b</code> on a laptop (an M1 with 16 GB, about 5 tokens per second). The task: is the Platform team's Q3 travel spend per employee within the travel policy limit? Answering it takes a policy lookup, two SQL queries and a computation.</p>
+<p>The reference code runs this architecture on a small synthetic company with <code>qwen2.5:7b</code> for the planner, workers and write-up, and <code>llama3.2:3b</code> as the judge, on a laptop (an M1 with 16 GB, about 5 tokens per second). The task: is the Platform team's Q3 travel spend per employee within the travel policy limit? Answering it takes a policy lookup, two SQL queries and a computation.</p>
 
 <div class="table-wrap">
   <table>
@@ -648,6 +648,7 @@ svg .tape-i { font-family: var(--f-mono); font-size: 10.5px; text-anchor: middle
   <li><strong>A retry needs a different input.</strong> At temperature 0, a search step that returned <code>"math(1800, …)"</code> for the travel cap returned exactly the same thing when retried with feedback. The fix was in the schema: the model copies the value word for word and code parses the number.</li>
   <li><strong>Re-running SQL proves consistency, not correctness.</strong> The first queries counted contractors and dropped an employee who left mid-quarter, and every re-run agreed with them. Known task types now carry a reviewed data contract, the columns their SQL must and must not use, checked by code on every run.</li>
   <li><strong>A budget checked between calls doesn't bound a call.</strong> One generation ran for 25 minutes before the time check came round. Every model call now has an output-token cap and a timeout.</li>
+  <li><strong>Read a small judge's verdict, not its explanation.</strong> The 3B judge once approved an answer while naming a "problem" in the same response. Because its output is typed, code acts on the verdict and logs the rest.</li>
   <li><strong>Replay is a regression test.</strong> After a small change to a check's wording, replaying an older tape flagged the answer as different, at exactly the point the code changed.</li>
 </ul>
 

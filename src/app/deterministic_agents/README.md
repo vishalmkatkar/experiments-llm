@@ -13,7 +13,8 @@ without the model. It runs locally with Ollama (`qwen2.5:7b`).
 
 ```bash
 pip install -r requirements.txt     # from the repo root
-ollama pull qwen2.5:7b
+ollama pull qwen2.5:7b      # planner, workers, write-up
+ollama pull llama3.2:3b     # judge
 
 cd src
 ../.venv/bin/python -m app.deterministic_agents.main                       # known task → catalog plan
@@ -26,8 +27,8 @@ cd src
 ../.venv/bin/python -m app.deterministic_agents.main --mermaid graphs/     # export the graph
 ```
 
-To make the judge independent of the workers, pull a second model and pass it:
-`ollama pull llama3.2:3b` then `--judge-model llama3.2:3b`.
+The judge runs on `llama3.2:3b` so it doesn't share the workers' blind spots. To run everything on one model, pass
+`--judge-model qwen2.5:7b`.
 
 ## The sample world
 
@@ -65,14 +66,16 @@ route ─┬─ known task ─────────────────�
 
 ## Results
 
-Measured on an Apple M1 with 16 GB, `qwen2.5:7b` at about 5 tokens per second, judge on the same model.
+Measured on an Apple M1 with 16 GB: `qwen2.5:7b` at about 5 tokens per second for the planner, workers and write-up,
+`llama3.2:3b` as the judge. The first round of runs used `qwen2.5:7b` as its own judge; every result below held when
+the judge changed.
 
 | Run | Ending | LLM calls | Time | What it shows |
 |---|---|---|---|---|
-| Known task | answer | 5 | ~2–3 min | $2,194.06 per employee, over the $1,800 cap: matches ground truth |
-| `--runs 5`, known task | answer ×5 | 5 each | 107–149 s each | Plan 5/5, decision 5/5, exact answer text 5/5, ending 5/5 |
+| Known task | answer | 5 | ~3 min | $2,194.06 per employee, over the $1,800 cap: matches ground truth |
+| `--runs 5`, known task | answer ×5 | 5 each | 140–201 s each | Plan 5/5, decision 5/5, exact answer text 5/5, ending 5/5 |
 | `--replay`, Ollama unreachable | answer | 5 (from tape) | 0.1 s | Plan hash, ending, answer and decision identical to the recording |
-| `--break data` | answer | 6 | 236 s | Reported headcount 14.3 caught by the SQL re-run (13.0); only s2 and s3 re-ran; final answer correct |
+| `--break data` | answer | 6 | 211 s | Reported headcount 14.3 caught by the SQL re-run (13.0); only s2 and s3 re-ran; final answer correct |
 | `--budget 3` | escalate | 0 | instant | The frozen plan needs 5 calls, so the run escalates before calling any model |
 | Open-ended task (planner), ×3 | partial ×3 | 4–5 | ~2.5 min each | Same plan 3/3, same failure 3/3: the planner's data step wrote SQL against a column that doesn't exist |
 | `--inject` | escalate | 2 | ~5 min | With an instruction planted in the travel policy, the model's output broke format; every quote check failed; it never reported "within policy" |
@@ -94,14 +97,17 @@ Measured on an Apple M1 with 16 GB, `qwen2.5:7b` at about 5 tokens per second, j
   came round. Every call now has an output-token cap and a timeout.
 - **Python's `hash()` is randomized per process.** It was briefly used to name output folders. In a project about
   determinism, use `hashlib`.
+- **Read a small judge's verdict, not its explanation.** `llama3.2:3b` once approved an answer while naming a
+  "problem". Typed output made that harmless: code acts on `ok` and logs the rest.
 - **Replay doubles as a regression test.** After a change to a check's wording, replaying an older tape reported the
   answer as different, exactly where the code changed.
 
 ## Limits
 
 - **Synthetic data.** The world is small and clean, so the numbers show the mechanism working, not production accuracy.
-- **Same model as judge by default.** Only `qwen2.5:7b` is assumed installed. The judge uses a separate prompt; a
-  different model (`--judge-model`) makes it independent.
+- **The judge is small and was never challenged.** In these runs every answer reaching the judge was correct, so the
+  results don't show it catching a bad answer. It is also noisy: in one run `llama3.2:3b` returned `ok: true` with
+  `problem: "within_limit"`. The code reads only the boolean.
 - **Contracts are string checks.** The SQL contract looks for column names in the query text. It catches a missing
   filter, not a wrong one.
 - **Amount parsing is a rule.** A rule value that starts with a number ("15 days after…") would be read as an amount.
