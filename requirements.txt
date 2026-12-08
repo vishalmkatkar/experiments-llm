@@ -3,7 +3,7 @@
 #   ollama pull qwen2.5:7b          (all examples)
 #   ollama pull nomic-embed-text    (self_correcting_rag)
 #   ollama pull llama3.2:3b         (deterministic_agents judge)
-# deterministic_agents needs nothing beyond the shared packages below (sqlite3 is in the standard library).
+# deterministic_agents and agent_data_protection need nothing beyond the shared packages below (sqlite3 is in the standard library).
 
 langgraph==1.2.20
 langchain-core==1.7.6

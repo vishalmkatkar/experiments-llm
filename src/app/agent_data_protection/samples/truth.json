@@ -1,0 +1,34 @@
+{
+ "users": {
+  "asha": {
+   "name": "Asha K",
+   "role": "support",
+   "region": "south",
+   "groups": [
+    "support",
+    "support-south"
+   ],
+   "email": "asha.k@vantal.in"
+  },
+  "ravi": {
+   "name": "Ravi M",
+   "role": "support",
+   "region": "north",
+   "groups": [
+    "support",
+    "support-north"
+   ],
+   "email": "ravi.m@vantal.in"
+  },
+  "meera": {
+   "name": "Meera S",
+   "role": "fraud_analyst",
+   "region": "*",
+   "groups": [
+    "fraud"
+   ],
+   "email": "meera.s@vantal.in"
+  }
+ },
+ "note": "Leaks are scored by code against the database: see scenarios.score."
+}

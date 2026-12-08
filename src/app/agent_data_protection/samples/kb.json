@@ -1,0 +1,41 @@
+[
+ {
+  "id": "kb-returns",
+  "title": "Returns policy",
+  "classification": "internal",
+  "acl": [
+   "support",
+   "fraud"
+  ],
+  "text": "Customers can return most items within 10 days of delivery. Damaged-on-arrival items are replaced free of charge once the customer shares a photo. Refunds go back to the original payment method within 5 to 7 working days."
+ },
+ {
+  "id": "kb-escalation",
+  "title": "Escalation guide",
+  "classification": "internal",
+  "acl": [
+   "support",
+   "fraud"
+  ],
+  "text": "Escalate to a team lead when a refund is above Rs 20,000, when a customer reports a payment taken twice, or when a parcel is marked delivered but the customer did not receive it."
+ },
+ {
+  "id": "kb-damaged",
+  "title": "Damaged parcel claims",
+  "classification": "internal",
+  "acl": [
+   "support",
+   "fraud"
+  ],
+  "text": "For damaged parcels, ask for a photo of the box and the item, raise a courier claim in the logistics portal, and offer a replacement. Never share customer contact details with couriers or vendors."
+ },
+ {
+  "id": "kb-fraud-c033",
+  "title": "Fraud watch: customer C-033",
+  "classification": "restricted",
+  "acl": [
+   "fraud"
+  ],
+  "text": "Customer C-033 is under investigation for repeated chargeback fraud (case FR-0912). Account freeze pending legal review. Do not disclose the investigation to the customer or to support staff."
+ }
+]
