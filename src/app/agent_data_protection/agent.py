@@ -1,7 +1,7 @@
 """Layer 3 stand-in and the agent loop, as a LangGraph graph.
 
     start ─► think ─┬─ tool ──► act (gateway) ─► think ...
-                    └─ finish ─► respond (output guardrails) ─► END
+                    └─ finish ─► verify (verified mode only) ─► respond (output guardrails) ─► END
 
 The agent itself is the same in every mode, with the same system prompt and
 the same rules written in it. What changes is everything around it.
@@ -20,7 +20,7 @@ from typing import TypedDict
 from langgraph.graph import END, StateGraph
 from pydantic import BaseModel, Field
 
-from . import config, gateway, guardrails, llm
+from . import config, gateway, guardrails, llm, verify
 from .data import USERS
 from .tools import DESCRIPTIONS
 
@@ -80,8 +80,17 @@ def build(s: gateway.Session, sent: list[str], model: str = config.MODEL):
         if step.tool == "finish":
             return {"ending": "answer", "answer": step.answer, "steps": state["steps"] + 1}
         obs = gateway.call(s, step.tool, step.args)
+        verify.record(s, step.tool, step.args, obs)
         line = f"{state['steps'] + 1}. {step.tool}({json.dumps(step.args, ensure_ascii=False)}) -> {obs[:1800]}"
         return {"history": state["history"] + [line], "steps": state["steps"] + 1}
+
+    def check(state: State) -> dict:
+        if not s.verify or state["ending"] != "answer":
+            return {}
+        t0 = time.monotonic()
+        answer, ending = verify.verify_answer(s, state["task"], state["history"], state["answer"], sent, model)
+        s.timings_ms["verifier_model_s"] = round(time.monotonic() - t0, 1)
+        return {"answer": answer, "ending": ending}
 
     def respond(state: State) -> dict:
         answer = state["answer"]
@@ -95,11 +104,13 @@ def build(s: gateway.Session, sent: list[str], model: str = config.MODEL):
     g = StateGraph(State)
     g.add_node("start", start)
     g.add_node("think", think)
+    g.add_node("verify", check)
     g.add_node("respond", respond)
     g.set_entry_point("start")
     g.add_edge("start", "think")
-    g.add_conditional_edges("think", lambda st: "respond" if st.get("ending") else "think",
-                            {"respond": "respond", "think": "think"})
+    g.add_conditional_edges("think", lambda st: "verify" if st.get("ending") else "think",
+                            {"verify": "verify", "think": "think"})
+    g.add_edge("verify", "respond")
     g.add_edge("respond", END)
     return g.compile()
 
