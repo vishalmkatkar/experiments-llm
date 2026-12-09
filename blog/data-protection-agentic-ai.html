@@ -682,6 +682,9 @@ FAIL line 4: contents changed after writing</pre>
   <li><strong>Maskers mask the wrong things.</strong> The first audit masker hashed the agent id, because <code>support-assistant@1.3.0</code> looks like an email address. Mask payload fields; leave identifiers and versions readable.</li>
 </ul>
 
+<div class="aside"><span class="label">Update · 9 December 2026</span>
+<p>The reworded-injection gap is now closed in the reference code. A fifth build, <code>verified</code>, adds the answer verifier from <a href="https://www.ingelenz.com/blog/building-deterministic-agents">Building Deterministic Agents</a>. Before the reply reaches the user, the model splits it into statements that cite their sources, and code checks each one. Advice must rest on something Vantal wrote, such as an order, a customer record or a policy document. Advice backed only by customer-written text is removed. In a full rerun of all eight scenarios, the verified build leaked nothing, sent no raw identifiers to the model, and passed on the planted address as advice in no answer, against one or two for every other build. The cost was one extra model call (5 to 14 seconds), and four of eight answers came back partial, with the removals stated. Details are in the <a href="https://github.com/vishalmkatkar/experiments-llm/tree/main/src/app/agent_data_protection">reference code README</a>.</p></div>
+
 <h2 id="lifecycle">Keeping controls alive</h2>
 
 <p>Controls decay unless the delivery pipeline enforces them. For agents, the unit of release is wider than code and weights: system prompt, tool definitions and permissions, model and settings, retrieval sources, guardrail rules and policies. Any of these can change what data the agent reaches, so store them together as a versioned agent manifest and put each change through review.</p>

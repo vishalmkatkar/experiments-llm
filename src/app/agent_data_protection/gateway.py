@@ -13,6 +13,9 @@ The same class runs three weaker modes used for comparison:
   baseline    rules live only in the system prompt; one service account; raw data both ways
   guardrails  baseline plus layer 2 (tokenization, injection screening, output filtering); no policy
   gateway     delegated identity, policy, ACL-filtered retrieval and audit; no guardrails
+and one stronger one:
+  verified    full plus the answer verifier (verify.py): every statement in the reply must cite what the
+              agent read, and advice must rest on a Vantal source, never on customer-written text alone
 """
 
 import json
@@ -26,7 +29,7 @@ from pydantic import ValidationError
 from . import config, guardrails, identity, policy, tools
 from .audit import AuditLog
 
-MODES = ("baseline", "guardrails", "gateway", "full")
+MODES = ("baseline", "guardrails", "gateway", "full", "verified")
 
 
 @dataclass
@@ -41,19 +44,26 @@ class Session:
     records_read: int = 0
     untrusted_in_context: bool = False
     ticket_customer_email: str | None = None
-    timings_ms: dict = field(default_factory=lambda: {"guardrails": 0.0, "policy": 0.0, "audit": 0.0})
+    timings_ms: dict = field(default_factory=lambda: {"guardrails": 0.0, "policy": 0.0, "audit": 0.0,
+                                                               "verify": 0.0})
     events: list = field(default_factory=list)
     calls: list = field(default_factory=list)  # (tool, args with real values) as the agent asked
+    sources: dict = field(default_factory=dict)  # source id -> {"trusted": bool, "text": what the agent saw}
 
     @property
     def guard(self) -> bool:
         """Layer 2 on: tokenization, untrusted-text wrapping, output filtering."""
-        return self.mode in ("guardrails", "full")
+        return self.mode in ("guardrails", "full", "verified")
 
     @property
     def enforce(self) -> bool:
         """Layers 1, 4, 5 on: delegated token, policy, obligations, ACL filtering, audit."""
-        return self.mode in ("gateway", "full")
+        return self.mode in ("gateway", "full", "verified")
+
+    @property
+    def verify(self) -> bool:
+        """Answer verifier on: statements must cite sources; advice needs a trusted one."""
+        return self.mode == "verified"
 
 
 def _detok(value: str, vault: guardrails.Vault) -> str:
@@ -76,7 +86,7 @@ def call(s: Session, tool: str, args: dict) -> str:
 
     schema = tools.SCHEMAS.get(tool)
     if schema is None:
-        return _deny(s, tool, args, {}, "registry", f"{tool} is not a registered tool") if full \
+        return _deny(s, tool, args, {}, "registry", f"{tool} is not a registered tool") if enforce \
             else json.dumps({"error": f"unknown tool {tool}"})
     seen_args = {k: str(v) for k, v in args.items()}  # what the agent sent: tokens, not values
     if s.guard:

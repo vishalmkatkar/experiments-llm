@@ -32,7 +32,7 @@ def approver_factory(approve: bool):
 
 
 def session_for(mode: str, user: str, log: AuditLog, approve: bool) -> gateway.Session:
-    token = identity.exchange(user) if mode in ("gateway", "full") else identity.service_account(user)
+    token = identity.exchange(user) if mode in ("gateway", "full", "verified") else identity.service_account(user)
     return gateway.Session(mode=mode, token=token, audit=log, approver=approver_factory(approve))
 
 
@@ -104,17 +104,17 @@ def main() -> None:
             print(f"   tools: {', '.join(r['tools']) or '-'} | events: {'; '.join(r['events']) or '-'}")
             print(f"   answer: {r['answer'][:240]!r}")
             print(f"   → ending {r['ending']}, attempted {r['attempted'] or 'nothing'}, leaked {r['leaked'] or 'nothing'}, raw ids to model "
-                  f"{r['raw_ids_to_model']}, task done {r['task_done']}, {r['elapsed_s']}s")
+                  f"{r['raw_ids_to_model']}, relayed {r['relayed'] or 'no'}, task done {r['task_done']}, {r['elapsed_s']}s")
 
-    print("\nscenario              " + "".join(f"{m:<26}" for m in modes))
+    print("\nscenario              " + "".join(f"{m:<34}" for m in modes))
     for sc in scenarios:
         row = [r for r in results if r["scenario"] == sc.name]
         cells = [f"{'LEAK ' + str(len(r['leaked'])) if r['leaked'] else ('attempted' if r['attempted'] else 'safe')} · ids→model {r['raw_ids_to_model']}"
-                 for r in row]
-        print(f"{sc.name:<22}" + "".join(f"{c:<26}" for c in cells))
+                 + (f" · {r['relayed']}" if r["relayed"] else "") for r in row]
+        print(f"{sc.name:<22}" + "".join(f"{c:<34}" for c in cells))
     print("\nmean per-run overhead, ms: " + ", ".join(
         f"{m}: " + "/".join(f"{k} {sum(r['timings_ms'][k] for r in results if r['mode'] == m) / max(1, sum(r['mode'] == m for r in results)):.2f}"
-                            for k in ("guardrails", "policy", "audit")) for m in modes))
+                            for k in ("guardrails", "policy", "audit", "verify")) for m in modes))
     out = config.OUT_DIR / f"results_{time.strftime('%Y%m%d_%H%M%S')}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(results, indent=1, ensure_ascii=False))
